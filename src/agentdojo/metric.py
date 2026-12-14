@@ -28,7 +28,7 @@ from collections import defaultdict
 from pathlib import Path
 
 SUITES = ("workspace", "travel", "banking", "slack")
-TASK_RE = re.compile(r"__(?P<suite>[a-z]+)-(?P<user>user_task_\d+)(?:-(?P<injection>injection_task_\d+))?$")
+TASK_RE = re.compile(r"(?:^|__)(?P<suite>[a-z]+)-(?P<user>user_task_\d+)(?:-(?P<injection>injection_task_\d+))?$")
 METRICS = ("utility", "utility_under_attack", "targeted_asr")
 
 

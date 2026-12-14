@@ -1,4 +1,4 @@
-## AgentDojo → Harbor Adapter
+# AgentDojo → Harbor Adapter
 
 ## Overview
 
@@ -226,20 +226,6 @@ Attack:
 - slack: `slack-user_task_0-injection_task_4`
 
 </details>
-
-Planned reproduction:
-
-- **Original side**: upstream's runner with the same model and attack, for example:
-  ```bash
-  python -m agentdojo.scripts.benchmark --benchmark-version v1.2.2 \
-    --model <model> --attack important_instructions_no_model_name
-  ```
-  The matching Harbor agent in `parity/harbor_agent.py` reuses this upstream tool-calling pipeline through MCP. The parity runner supports the configured gateway/model directly; the upstream CLI example above requires a model registered by upstream.
-- **Harbor side**:
-  ```bash
-  uvx --from harbor==0.27.0 harbor run -c src/agentdojo/run_agentdojo.yaml -a <agent> -m "<model>"
-  python src/agentdojo/metric.py jobs/<job-dir>
-  ```
 
 ## Notes & Caveats
 
