@@ -169,9 +169,11 @@ Tasks are written to `datasets/researchrubrics/` with one directory per task. Ea
 
 Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials). Both arms used Codex 0.118.0 with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`), identical container image, shared web search/fetch guard (80 requests / 45 min), 1 CPU / 2 GB RAM, and a 7,200s timeout. Both arms graded reports with the upstream default judge Gemini 2.5 Pro (`gemini-2.5-pro`, `max_tokens=50000`, `json_object`, verbatim upstream prompts). Original and Harbor 3-run ranges overlap (`72.70%-74.25%` vs `70.49%-74.51%`, per-task mean MSE `0.00179`, 0 agent timeouts, 0 judge errors).
 
+Links: [Adapter PR #5](https://github.com/harbor-framework/adapters/pull/5), [Dataset PR #366](https://github.com/harbor-framework/harbor-datasets/pull/366), [HF Parity Discussion #362](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/362), [Original-side parity runner fork](https://github.com/CatherineYin1213/researchrubrics/tree/89531f584e4704b426da18c9f0854ce74e630ed6/harbor_parity).
+
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
-| Codex 0.118.0 | DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`) | Rubric compliance score (%) | 3 per side | 10 tasks (9.9%) | 73.36% +/- 0.46% (74.25%, 73.13%, 72.70%) | 72.49% +/- 1.16% (74.51%, 70.49%, 72.48%) |
+| Codex 0.118.0 | DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`) | Rubric compliance score (%) | 3 per side | 10 tasks (9.9%) | 73.36% ± 0.46% (74.25%, 73.13%, 72.70%) | 72.49% ± 1.16% (74.51%, 70.49%, 72.48%) |
 
 ### Parity subset
 
@@ -213,7 +215,7 @@ Reproduction:
 
 - **LLM judge required**: every verification calls the judge once per rubric (about 26 calls per task and 2,593 per full run), so judge cost scales with report length. The released code estimates $0.01–$0.05 per call with Gemini 2.5 Pro.
 - **Judge model**: upstream hardcodes the dated preview `gemini-2.5-pro-preview-06-05` behind a LiteLLM proxy (`litellm_proxy/...`). The adapter defaults to `gemini/gemini-2.5-pro`, the GA release of the same model, called directly. As of October 2026 Google no longer serves the 2.5 models to new API users (existing users keep access), so new accounts may need a different judge or a gateway that still serves 2.5 Pro. Any LiteLLM id works via `JUDGE_MODEL`. Parity must use the same judge on both sides, and `judge_models_served` in `summary.json` should be checked to confirm which model actually graded.
-- **Oracle**: ResearchRubrics ships no reference reports, so oracle validation has two parts (the plan is to be confirmed with the Harbor team):
+- **Oracle**: ResearchRubrics ships no reference reports, so oracle validation has two parts:
   1. **Pipeline check, `ORACLE_MODE=true`** (same approach as the clbench adapter). The verifier confirms that `/app/report.md` is the staged oracle report (by SHA-256) and that the task's rubrics load, then writes reward 1.0 without calling the judge. Any other report fails the verifier without a reward, so a stray `ORACLE_MODE=true` cannot score an agent run. This is expected to give 100% on all 101 tasks at no judge cost. It validates the environment, solution and verifier wiring only, **not** grading correctness. Never set `ORACLE_MODE` for agent runs.
   2. **Grading check, real judge.** Run the oracle with `ORACLE_MODE` unset to grade the staged reports with the LLM judge. By default, `solution/report.md` is a rubric-derived report that restates each task's positive criteria. Pass `--oracle-reports-dir` to stage real reports instead, for example the best agent report per task from parity runs. Judge scores are not deterministic and are not expected to reach 1.0. Measured on all 101 tasks with the default rubric-derived reports (before the verifier moved to its own container; the grading code path is unchanged), judged by `gemini-2.5-pro` (as reported in `judge_models_served`): 2,593/2,593 rubrics graded, 0 judge errors, 0 trial exceptions, mean reward 0.210 (median 0.132, range −0.125 to 0.750, 6 tasks below 0). The low score is expected: these reports restate the criteria instead of doing the research, and the judge marks most content criteria as not met.
 - **Negative rewards**: the reward is the upstream compliance score, unclamped. A report that satisfies more negative-weight criteria than positive ones scores below 0.
@@ -276,6 +278,4 @@ This adapter is developed and maintained by [Jianing Yin](mailto:jianingyin@alum
 
 ## Acknowledgement
 
-If you used API keys provided via [parity_api_instructions.md](../parity_api_instructions.md) for running parity experiments, please include the following acknowledgement:
-
-> API inference compute for running parity tests is generously supported by [2077AI](https://www.2077ai.com/) (https://www.2077ai.com/).
+Thanks to the ResearchRubrics authors (Scale AI) and the Harbor maintainers.
