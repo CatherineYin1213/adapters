@@ -26,6 +26,10 @@ HF_FILENAME = "processed_data.jsonl"
 # Pinned dataset revision so generated tasks are reproducible.
 HF_REVISION = "85de3115053d1453ed612caacf4a405edc1ad756"
 
+SPLITS = ("full", "parity")
+# Seed for the parity subset (`--split parity`): one task per domain.
+PARITY_SEED = 42
+
 
 def load_records(data_file: Path | None = None) -> list[dict]:
     """Load benchmark records from a local JSONL file or the pinned HF revision."""
@@ -39,6 +43,25 @@ def load_records(data_file: Path | None = None) -> list[dict]:
         )
     with open(data_file, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
+
+
+def select_parity_subset(records: list[dict], seed: int = PARITY_SEED) -> list[dict]:
+    """Pick one task per domain for parity runs.
+
+    Within each domain, the task whose sha256("<seed>:<sample_id>") is smallest
+    is chosen, so the subset depends only on the seed and the pinned dataset.
+    """
+
+    def rank(record: dict) -> str:
+        return hashlib.sha256(f"{seed}:{record['sample_id']}".encode()).hexdigest()
+
+    chosen: dict[str, dict] = {}
+    for record in records:
+        best = chosen.get(record["domain"])
+        if best is None or rank(record) < rank(best):
+            chosen[record["domain"]] = record
+    ids = {r["sample_id"] for r in chosen.values()}
+    return [r for r in records if r["sample_id"] in ids]
 
 
 def _toml_str(value: str) -> str:
@@ -90,9 +113,13 @@ class ResearchRubricsAdapter:
         task_ids: list[str] | None = None,
         data_file: Path | None = None,
         oracle_reports_dir: Path | None = None,
+        split: str = "full",
         **kwargs,
     ):
+        if split not in SPLITS:
+            raise ValueError(f"Unknown split {split!r}; expected one of {SPLITS}")
         self.output_dir = Path(output_dir)
+        self.split = split
         self.limit = limit
         self.overwrite = overwrite
         self.task_ids = task_ids
@@ -144,6 +171,8 @@ class ResearchRubricsAdapter:
     def run(self) -> tuple[int, int]:
         records = load_records(self.data_file)
         records.sort(key=lambda r: r["sample_id"])
+        if self.split == "parity":
+            records = select_parity_subset(records)
 
         if self.task_ids:
             wanted = set(self.task_ids)

@@ -159,6 +159,7 @@ Available flags:
 - `--limit`: generate only the first N tasks (sorted by `sample_id`)
 - `--overwrite`: overwrite existing tasks
 - `--task-ids`: only generate these `sample_id`s
+- `--split`: `full` (default, all 101 tasks) or `parity` (the 10-task parity subset, see [Parity subset](#parity-subset))
 - `--data-file`: use a local `processed_data.jsonl` instead of downloading the pinned HF revision
 - `--oracle-reports-dir`: stage `<sample_id>.md` files from this directory as oracle reports (see Notes & Caveats)
 
@@ -166,19 +167,46 @@ Tasks are written to `datasets/researchrubrics/` with one directory per task. Ea
 
 ## Comparison with Original Benchmark (Parity)
 
-Parity has not been run yet. The plan (agents, models, number of runs, judge model) will be agreed with the Harbor team before any runs.
+Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials). Both arms used Codex 0.118.0 with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`), identical container image, shared web search/fetch guard (80 requests / 45 min), 1 CPU / 2 GB RAM, and a 7,200s timeout. Both arms graded reports with the upstream default judge Gemini 2.5 Pro (`gemini-2.5-pro`, `max_tokens=50000`, `json_object`, verbatim upstream prompts). Original and Harbor 3-run ranges overlap (`72.70%-74.25%` vs `70.49%-74.51%`, per-task mean MSE `0.00179`, 0 agent timeouts, 0 judge errors).
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
-| TBD | TBD | Rubric compliance score | TBD | 101 tasks (100% of full set) | TBD | TBD |
+| Codex 0.118.0 | DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`) | Rubric compliance score (%) | 3 per side | 10 tasks (9.9%) | 73.36% +/- 0.46% (74.25%, 73.13%, 72.70%) | 72.49% +/- 1.16% (74.51%, 70.49%, 72.48%) |
 
-Planned reproduction:
+### Parity subset
 
-- **Original side**: produce one `<sample_id>.md` report per prompt with the agent under test, place them in `agent_responses/` of [scaleapi/researchrubrics](https://github.com/scaleapi/researchrubrics) at commit `2dc80e2`, then run `src/evaluate_rubrics/evaluate_reports_batch.py` and `src/calculate_metrics/calculate_compliance_score.py` with the same judge model.
-- **Harbor side**:
-  ```bash
-  uvx --from harbor==0.25.0 harbor run -c src/researchrubrics/run_researchrubrics.yaml -a <agent> -m "<model>"
-  ```
+Parity runs on 10 of the 101 tasks, one per domain, so every domain is covered. Within each domain the adapter picks the task whose `sha256("42:<sample_id>")` is smallest, so the subset depends only on the seed (42) and the pinned dataset revision. Generate it with:
+
+```bash
+uv run researchrubrics --split parity --output-dir ../../datasets/researchrubrics-parity
+```
+
+| Domain | Task id |
+|--------|---------|
+| AI & ML | `6847465956a0f6376a605355` |
+| Business Planning & Research | `684397d188c1deceb49af31c` |
+| Creative Writing | `6847465956a0f6376a60542d` |
+| Current Events | `6847465956a0f6376a605441` |
+| General Consumer Research | `683a58c9a7e7fe4e76958492` |
+| Historical Analysis | `6847465956a0f6376a6053b5` |
+| Hypotheticals & Philosophy | `6847465956a0f6376a605469` |
+| Other | `6847465956a0f6376a6054a7` |
+| STEM | `683a58c9a7e7fe4e7695849b` |
+| Technical Documentation | `6847465956a0f6376a60542a` |
+
+Reproduction:
+
+- **Original side**: `parity/run.py --side original` generates reports by running
+  the pinned Codex CLI directly in Docker; `parity/upstream_grade.py` grades them
+  with the unmodified [upstream evaluator](https://github.com/scaleapi/researchrubrics)
+  at commit `2dc80e2d4c38ddd80439517c259d93c6954b193f`.
+- **Harbor side**: `parity/run.py --side harbor` invokes Harbor's installed Codex
+  agent and this adapter's separate verifier, with the same agent image,
+  instructions, model, judge and limits. See the full commands in the parity README.
+- **Search tools**: both arms receive the same `web search` (Bing via ddgs 9.16.1)
+  and HTML/PDF `web fetch` commands. The model gateway's native search was denied
+  during preflight, so it is disabled on both sides. This is a parity harness
+  configuration, not a claim to reproduce the proprietary systems in the paper.
 - **Metric**: the mean of per-task `reward` is the benchmark's average compliance score. Rewards can be negative for reports that satisfy many negative-weight criteria.
 
 ## Notes & Caveats
