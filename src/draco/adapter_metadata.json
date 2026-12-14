@@ -18,14 +18,14 @@
       {
         "split": "full",
         "adapted_benchmark_size": 100,
-        "parity_benchmark_size": null,
-        "parity_sampling_rate": null,
+        "parity_benchmark_size": 10,
+        "parity_sampling_rate": 0.1,
         "registry_benchmark_size": 100,
         "added_agents": ["None"],
-        "parity_matching_agents": [],
+        "parity_matching_agents": ["codex@0.118.0+deepseek-v4-1-flash-261017"],
         "parity_unmatching_agents": ["None"],
-        "parity_costs": null,
-        "notes": "Parity pending: plan to be agreed with the Harbor team. Verifier calls the official grader library with its default judge prompt; reward is the clamped normalized score."
+        "parity_costs": "$50",
+        "notes": "Matched 10-task seed-42 stratified parity completed 2026-12-13 (3 runs per side, Codex 0.118.0 + DeepSeek V4.1 Flash, paper GPT-5.2 judge): original 64.42% ± 1.10% vs Harbor 62.75% ± 0.49% (ranges overlap, MSE 0.00233). Verifier calls the official grader library with its default judge prompt; reward is the clamped normalized score."
       }
     ]
   }

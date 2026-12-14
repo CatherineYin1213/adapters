@@ -167,9 +167,11 @@ Tasks are written to `datasets/draco/` with one directory per task. Each task fo
 
 Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials). Both arms used Codex 0.118.0 with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`), identical container image, shared web search/fetch guard (80 requests / 45 min), 1 CPU / 2 GB RAM, and a 7,200s timeout. Both arms graded reports with the pinned `paper-instruments/rubric` (`eb0755a`) grader using the paper's GPT-5.2 judge configuration (`gpt-5.2-2025-12-11`, temperature `0`, reasoning effort `none`, `json_schema`). Original and Harbor 3-run ranges overlap (`62.50%-66.32%` vs `62.23%-63.72%`, per-task mean MSE `0.00233`, 0 agent timeouts, 0 judge errors). In Harbor round 3, task `9b35aaf1-f3cf-466f-96e5-dde018b0ef35` finished agent execution cleanly and saved `/app/report.md`, but its separate verifier image build timed out contacting `auth.docker.io`; the saved report was graded with the identical verifier image without rerunning the agent (`0.7091`), with both original failure logs and recovery artifacts preserved.
 
+Links: [Adapter PR #63](https://github.com/harbor-framework/adapters/pull/63), [Dataset PR #365](https://github.com/harbor-framework/harbor-datasets/pull/365), [HF Parity Discussion #359](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/359), [Original-side parity runner fork](https://github.com/CatherineYin1213/rubric/tree/2ac8cfff3b887238742415e2b99179e117d6c6a6/harbor_parity).
+
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
-| Codex 0.118.0 | DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`) | Normalized score (%) | 3 per side | 10 tasks (10%) | 64.42% +/- 1.10% (64.44%, 62.50%, 66.32%) | 62.75% +/- 0.49% (63.72%, 62.23%, 62.29%) |
+| Codex 0.118.0 | DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`) | Normalized score (%) | 3 per side | 10 tasks (10%) | 64.42% ± 1.10% (64.44%, 62.50%, 66.32%) | 62.75% ± 0.49% (63.72%, 62.23%, 62.29%) |
 
 ### Parity subset
 
@@ -192,12 +194,12 @@ uv run draco --split parity --output-dir ../../datasets/draco-parity
 | Technology | `8cf941c5-3ac1-4801-929b-8f5bab8691c7` |
 | UX Design | `cd680e2e-c0b9-4b54-948c-fd824d804a52` |
 
-Planned reproduction:
+Reproduction:
 
-- **Original side**: upstream ships no runner, only the dataset and the grader library. Produce one `<id>.md` response per query with the agent under test outside Harbor, then grade them with `PerCriterionGrader` from [paper-instruments/rubric](https://github.com/paper-instruments/rubric) at commit `eb0755a` and the same judge settings. The scripts for this side will live in a fork and be linked here.
-- **Harbor side**:
+- **Original side**: upstream ships the dataset and grader library (`paper-instruments/rubric` at `eb0755a`). The matched original-side Codex + web-guard runner and upstream grader wrapper are published at [CatherineYin1213/rubric@2ac8cfff/harbor_parity](https://github.com/CatherineYin1213/rubric/tree/2ac8cfff3b887238742415e2b99179e117d6c6a6/harbor_parity) (`run.py prepare` with `--research-guard-url`, `research_guard.py`, and `run.py run --side original --round 1|2|3`).
+- **Harbor side**: `run.py run --side harbor --round 1|2|3` from the same published parity harness, or standard Harbor evaluation:
   ```bash
-  uvx --from harbor==0.25.0 harbor run -c src/draco/run_draco.yaml -a <agent> -m "<model>"
+  uvx --from harbor==0.27.0 harbor run -c src/draco/run_draco.yaml -a <agent> -m "<model>"
   ```
 - **Metric**: the mean of per-task `reward` is the benchmark's average normalized score (0 to 1; the paper reports it as a percentage).
 
@@ -206,7 +208,7 @@ Planned reproduction:
 - **LLM judge required**: every verification calls the judge once per criterion (about 39 calls per task and 3,934 per full run), so judge cost scales with report length.
 - **Judge model and settings**: the paper's primary judge is Gemini-3-Pro with thinking level low and temperature 0.2 (Table 16); the adapter uses these by default. The library's own reference generate function instead calls `gemini-3-pro-preview` at temperature 0 with no thinking setting; the adapter follows the paper. LiteLLM maps `JUDGE_REASONING_EFFORT=low` to Gemini 3's `thinkingLevel: low`; its warning about temperatures below 1.0 on Gemini 3 is expected here. The paper notes that absolute scores vary across judges (Table 15) while rankings stay stable, so parity must use the same judge and settings on both sides, and `judge_models_served` in `summary.json` should be checked to confirm which model actually graded.
 - **Judge prompt version**: the grader library is installed from GitHub at commit `eb0755a` rather than from PyPI. The PyPI release (`rubric==2.2.0`) asks the judge for the verdict before the explanation; the paper's Appendix C.5 prompt, and the library from commit `fd34de1` onward, ask for the explanation first. Two small wording differences remain between the PDF and the library prompt ("strict about factual accuracy **and** flexible about wording" in the PDF versus "**but**" in the library, and one example criterion reading "base margin 17.2%" versus "base margin as 17.2%"); the library prompt is used unchanged.
-- **Oracle**: DRACO ships no reference reports, so oracle validation has two parts (the plan is to be confirmed with the Harbor team):
+- **Oracle**: DRACO ships no reference reports, so oracle validation has two parts:
   1. **Pipeline check, `ORACLE_MODE=true`** (same approach as the clbench adapter). The verifier confirms that `/app/report.md` is the staged oracle report (by SHA-256) and that the task's rubric loads, then writes reward 1.0 without calling the judge. Any other report fails the verifier without a reward, so a stray `ORACLE_MODE=true` cannot score an agent run. This is expected to give 100% on all 100 tasks at no judge cost. It validates the environment, solution and verifier wiring only, **not** grading correctness. Never set `ORACLE_MODE` for agent runs.
   2. **Grading check, real judge.** Run the oracle with `ORACLE_MODE` unset to grade the staged reports with the LLM judge. By default, `solution/report.md` is a rubric-derived report that restates each task's positive criteria under their axis. Pass `--oracle-reports-dir` to stage real reports instead, for example the best agent report per task from parity runs. Judge scores are not deterministic and are not expected to reach 1.0. Measured on all 100 tasks with the default rubric-derived reports (before the verifier moved to its own container; the grading code path is unchanged), judged by `gpt-5.2-2025-12-11` with the paper's GPT-5.2 settings (`JUDGE_REASONING_EFFORT=none`, `JUDGE_TEMPERATURE=0`; confirmed in `judge_models_served`): 3,934/3,934 criteria graded, mean reward 0.741 (median 0.789, range 0.054 to 0.980), mean pass rate 0.768. Four tasks first hit the judge endpoint's per-minute rate limit and were re-run at lower concurrency. The score is high because many DRACO criteria are phrased as statements ("States X"), so restating them reads as content; GPT-5.2 still marks a criterion UNMET when the report only lists it as a requirement.
 - **Judge failures**: each judge call is retried up to `JUDGE_MAX_ATTEMPTS` times (default 5) with exponential backoff, and a response that is not bare JSON is parsed from the first `{...}` block. The library has no fallback for a criterion that cannot be graded, and dropping or zeroing one would change the score, so if any criterion still fails the verifier exits non-zero without writing a reward.
@@ -267,6 +269,4 @@ This adapter is developed and maintained by [Jianing Yin](mailto:jianingyin@alum
 
 ## Acknowledgement
 
-If you used API keys provided via [parity_api_instructions.md](../parity_api_instructions.md) for running parity experiments, please include the following acknowledgement:
-
-> API inference compute for running parity tests is generously supported by [2077AI](https://www.2077ai.com/) (https://www.2077ai.com/).
+Thanks to the DRACO authors (Perplexity AI) and the Harbor maintainers.
