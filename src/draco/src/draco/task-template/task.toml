@@ -42,6 +42,8 @@ JUDGE_MODEL = "${JUDGE_MODEL:-gemini/gemini-3-pro-preview}"
 # without reasoning controls).
 JUDGE_TEMPERATURE = "${JUDGE_TEMPERATURE:-0.2}"
 JUDGE_REASONING_EFFORT = "${JUDGE_REASONING_EFFORT:-low}"
+# Use text for gateways that reject JSON Schema; local JSON validation remains.
+JUDGE_RESPONSE_FORMAT = "${JUDGE_RESPONSE_FORMAT:-json_schema}"
 # Optional explicit key / base URL for the judge (e.g. a LiteLLM proxy).
 JUDGE_API_KEY = "${JUDGE_API_KEY:-}"
 JUDGE_API_BASE = "${JUDGE_API_BASE:-}"

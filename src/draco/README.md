@@ -157,6 +157,7 @@ Available flags:
 - `--limit`: generate only the first N tasks (sorted by `id`)
 - `--overwrite`: overwrite existing tasks
 - `--task-ids`: only generate these `id`s
+- `--split`: `full` (default, all 100 tasks) or `parity` (the 10-task parity subset, see [Parity subset](#parity-subset))
 - `--data-file`: use a local `test.jsonl` instead of downloading the pinned HF revision
 - `--oracle-reports-dir`: stage `<id>.md` files from this directory as oracle reports (see Notes & Caveats)
 
@@ -164,11 +165,32 @@ Tasks are written to `datasets/draco/` with one directory per task. Each task fo
 
 ## Comparison with Original Benchmark (Parity)
 
-Parity has not been run yet. The plan (agents, models, number of runs, judge model) will be agreed with the Harbor team before any runs.
+Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials). Both arms used Codex 0.118.0 with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`), identical container image, shared web search/fetch guard (80 requests / 45 min), 1 CPU / 2 GB RAM, and a 7,200s timeout. Both arms graded reports with the pinned `paper-instruments/rubric` (`eb0755a`) grader using the paper's GPT-5.2 judge configuration (`gpt-5.2-2025-12-11`, temperature `0`, reasoning effort `none`, `json_schema`). Original and Harbor 3-run ranges overlap (`62.50%-66.32%` vs `62.23%-63.72%`, per-task mean MSE `0.00233`, 0 agent timeouts, 0 judge errors). In Harbor round 3, task `9b35aaf1-f3cf-466f-96e5-dde018b0ef35` finished agent execution cleanly and saved `/app/report.md`, but its separate verifier image build timed out contacting `auth.docker.io`; the saved report was graded with the identical verifier image without rerunning the agent (`0.7091`), with both original failure logs and recovery artifacts preserved.
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
-| TBD | TBD | Normalized score | TBD | 100 tasks (100% of full set) | TBD | TBD |
+| Codex 0.118.0 | DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`) | Normalized score (%) | 3 per side | 10 tasks (10%) | 64.42% +/- 1.10% (64.44%, 62.50%, 66.32%) | 62.75% +/- 0.49% (63.72%, 62.23%, 62.29%) |
+
+### Parity subset
+
+Parity runs on 10 of the 100 tasks, one per domain, so every domain is covered. Within each domain the adapter picks the task whose `sha256("42:<id>")` is smallest, so the subset depends only on the seed (42) and the pinned dataset revision. Generate it with:
+
+```bash
+uv run draco --split parity --output-dir ../../datasets/draco-parity
+```
+
+| Domain | Task id |
+|--------|---------|
+| Academic | `9b35aaf1-f3cf-466f-96e5-dde018b0ef35` |
+| Finance | `72e81ce6-8d1f-4143-90d5-d25d7a212c85` |
+| General Knowledge | `49d841f1-0c95-4a87-9b62-5e2a54e8e1a8` |
+| Law | `928aea10-3918-484b-980e-19d13a747e30` |
+| Medicine | `c2a1a24b-8a83-453f-9892-d17b533ffe93` |
+| Needle in a Haystack | `6c59b2a0-c097-4c69-ad03-2c4ea2ec579b` |
+| Personalized Assistant | `f004b46b-c0e7-4e86-a072-c7491328d538` |
+| Shopping/Product Comparison | `4b089235-06e7-4f1f-a815-96bb146cbbde` |
+| Technology | `8cf941c5-3ac1-4801-929b-8f5bab8691c7` |
+| UX Design | `cd680e2e-c0b9-4b54-948c-fd824d804a52` |
 
 Planned reproduction:
 
@@ -220,6 +242,7 @@ uv remove <package>  # remove a dependency
 
 - **`RewardFileNotFoundError` / verifier exit code 1**: at least one criterion could not be graded after all retries, usually a missing judge key, a bad `JUDGE_MODEL`, or a rate limit. Judge errors are in the verifier stdout.
 - **`UnsupportedParamsError` for `temperature` or `reasoning_effort`**: the judge does not accept that setting. Export it as an empty string (e.g. `JUDGE_REASONING_EFFORT=`) to leave it unset.
+- **`400 invalid argument` with structured output**: a Gemini gateway may reject the Chat-compatible schema while accepting the native Gemini API. Prefer `JUDGE_MODEL=gemini/<model>` with `JUDGE_API_BASE` set to its native prefix (commonly `/v1beta`), retaining `JUDGE_RESPONSE_FORMAT=json_schema`. If a gateway only supports text, explicitly set `JUDGE_RESPONSE_FORMAT=text` on both parity arms: this omits the API schema parameter but retains the original JSON prompt and local `PerCriterionOutput` validation. Validate real reports, since a small fixture does not establish reliable JSON output. There is no automatic fallback or change to prompts, weights or scoring.
 - **Judge rate limits**: lower `JUDGE_MAX_CONCURRENT` (default 20) or `n_concurrent_trials`.
 - **Verifier timeout**: reports with many criteria can take minutes. `[verifier].timeout_sec` is 1800.
 - **HF download fails behind a corporate proxy**: download `test.jsonl` manually and pass `--data-file`.

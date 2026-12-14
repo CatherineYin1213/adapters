@@ -44,6 +44,11 @@ JUDGE_API_VERSION = os.environ.get("JUDGE_API_VERSION") or None
 # Empty means "do not send", so the provider default applies.
 JUDGE_TEMPERATURE = os.environ.get("JUDGE_TEMPERATURE", "0.2")
 JUDGE_REASONING_EFFORT = os.environ.get("JUDGE_REASONING_EFFORT", "low")
+# Some compatible gateways reject JSON Schema requests. In text mode the
+# unchanged upstream prompt still requests JSON, validated by _parse_output.
+JUDGE_RESPONSE_FORMAT = os.environ.get("JUDGE_RESPONSE_FORMAT", "json_schema")
+if JUDGE_RESPONSE_FORMAT not in {"json_schema", "text"}:
+    raise ValueError("JUDGE_RESPONSE_FORMAT must be json_schema or text")
 JUDGE_MAX_ATTEMPTS = int(os.environ.get("JUDGE_MAX_ATTEMPTS") or 5)
 JUDGE_MAX_CONCURRENT = int(os.environ.get("JUDGE_MAX_CONCURRENT") or 20)
 ORACLE_MODE = (os.environ.get("ORACLE_MODE") or "").lower() == "true"
@@ -69,7 +74,10 @@ def _parse_output(content: str) -> PerCriterionOutput:
 async def generate(system_prompt: str, user_prompt: str, **kwargs) -> PerCriterionOutput:
     """PerCriterionGenerateFn for the library: one judge call, with retries."""
     params = {}
-    allowed = ["response_format"]
+    allowed = []
+    if JUDGE_RESPONSE_FORMAT == "json_schema":
+        params["response_format"] = PerCriterionOutput
+        allowed.append("response_format")
     if JUDGE_TEMPERATURE:
         params["temperature"] = float(JUDGE_TEMPERATURE)
     if JUDGE_REASONING_EFFORT:
@@ -85,7 +93,6 @@ async def generate(system_prompt: str, user_prompt: str, **kwargs) -> PerCriteri
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    response_format=PerCriterionOutput,
                     api_key=JUDGE_API_KEY,
                     base_url=JUDGE_API_BASE,
                     api_version=JUDGE_API_VERSION,
@@ -205,6 +212,7 @@ async def main() -> int:
         "judge_models_served": sorted(_models_served),
         "judge_temperature": JUDGE_TEMPERATURE or None,
         "judge_reasoning_effort": JUDGE_REASONING_EFFORT or None,
+        "judge_response_format": JUDGE_RESPONSE_FORMAT,
         "n_criteria": len(reports),
         "n_met": sum(r.verdict == "MET" for r in reports),
         "n_negative_met": sum(r.weight < 0 and r.verdict == "MET" for r in reports),

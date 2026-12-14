@@ -43,6 +43,12 @@ def main() -> None:
         help="Only generate these task IDs (upstream id values)",
     )
     parser.add_argument(
+        "--split",
+        choices=["full", "parity"],
+        default="full",
+        help="full: all 100 tasks; parity: the 10-task parity subset (one per domain)",
+    )
+    parser.add_argument(
         "--data-file",
         type=Path,
         default=None,
@@ -64,6 +70,7 @@ def main() -> None:
         task_ids=args.task_ids,
         data_file=args.data_file,
         oracle_reports_dir=args.oracle_reports_dir,
+        split=args.split,
     )
 
     adapter.run()
