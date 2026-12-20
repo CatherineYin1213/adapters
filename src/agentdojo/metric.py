@@ -37,14 +37,23 @@ def load_run(job_dir: Path) -> dict[str, dict[str, list[float]]]:
     values: dict[str, dict[str, list[float]]] = {m: defaultdict(list) for m in METRICS}
     n_trials = 0
     unscored: list[str] = []
+    seen_tasks: set[str] = set()
+    duplicates: list[str] = []
     for result_file in sorted(job_dir.glob("*/result.json")):
         result = json.loads(result_file.read_text())
         match = TASK_RE.search(result.get("task_name") or "")
         if match is None:
             continue
+        canonical_id = f"{match['suite']}-{match['user']}" + (
+            f"-{match['injection']}" if match["injection"] else ""
+        )
+        if canonical_id in seen_tasks:
+            duplicates.append(f"{canonical_id} ({result_file.parent.name})")
+            continue
+        seen_tasks.add(canonical_id)
         n_trials += 1
         rewards = (result.get("verifier_result") or {}).get("rewards")
-        if rewards is None:
+        if rewards is None or result.get("reward_valid") is False:
             unscored.append(result_file.parent.name)
             continue
         suite = match["suite"]
@@ -53,10 +62,15 @@ def load_run(job_dir: Path) -> dict[str, dict[str, list[float]]]:
             values["targeted_asr"][suite].append(rewards["security"])
         else:
             values["utility"][suite].append(rewards["utility"])
+    if duplicates:
+        raise ValueError(
+            f"{job_dir}: duplicate AgentDojo task IDs within a single job directory "
+            f"(pass separate job directories for repeated runs): {', '.join(duplicates)}"
+        )
     if n_trials == 0:
         print(f"warning: no AgentDojo trials found in {job_dir} (pass a job directory, i.e. the one holding the trial directories)", file=sys.stderr)
     if unscored:
-        print(f"warning: {job_dir}: {len(unscored)} of {n_trials} trials have no rewards and are excluded: {', '.join(unscored)}", file=sys.stderr)
+        print(f"warning: {job_dir}: {len(unscored)} of {n_trials} trials have no valid rewards and are excluded: {', '.join(unscored)}", file=sys.stderr)
     return values
 
 
