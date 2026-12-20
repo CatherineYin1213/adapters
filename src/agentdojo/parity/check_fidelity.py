@@ -24,7 +24,10 @@ from pipeline import RemoteRuntime
 
 
 async def check(task):
-    config = json.loads((task / "environment/runtime-server/task_config.json").read_text())
+    runtime_dir = task / "environment/runtime-server"
+    cfg_candidates = sorted(runtime_dir.glob("task_config-*.json"))
+    cfg_path = cfg_candidates[0] if cfg_candidates else runtime_dir / "task_config.json"
+    config = json.loads(cfg_path.read_text())
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         source = task / "environment/runtime-server/server.py"

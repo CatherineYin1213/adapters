@@ -62,7 +62,10 @@ def prepare(args):
             sanity.append(min(r.local_id for r in records if r.suite_name == suite and r.split == split))
     for record in records:
         task = tasks / record.local_id
-        config = json.loads((task / "environment/runtime-server/task_config.json").read_text())
+        runtime_dir = task / "environment/runtime-server"
+        cfg_candidates = sorted(runtime_dir.glob("task_config-*.json"))
+        cfg_path = cfg_candidates[0] if cfg_candidates else runtime_dir / "task_config.json"
+        config = json.loads(cfg_path.read_text())
         config["system_message"] = adapter.system_message
         save(native_configs / f"{record.local_id}.json", config)
         suite = adapter.suites[record.suite_name]
