@@ -97,13 +97,13 @@ Simply run:
 export GEMINI_API_KEY=...   # judge key (default judge: gemini/gemini-2.5-pro)
 
 # Oracle pipeline check (no judge calls; see Notes & Caveats)
-ORACLE_MODE=true uvx --from harbor==0.25.0 harbor run -d scaleai/researchrubrics
+ORACLE_MODE=true uvx --from harbor==0.27.0 harbor run -d scaleai/researchrubrics
 
 # Oracle graded by the real judge
-uvx --from harbor==0.25.0 harbor run -d scaleai/researchrubrics
+uvx --from harbor==0.27.0 harbor run -d scaleai/researchrubrics
 
 # Use your specified agent and model
-uvx --from harbor==0.25.0 harbor run -d scaleai/researchrubrics -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor run -d scaleai/researchrubrics -a <agent_name> -m "<model_name>"
 ```
 
 from the adapters repository root to evaluate on the entire dataset.
@@ -117,17 +117,17 @@ The example configuration file for the adapter is provided at `src/researchrubri
 ```bash
 # From the repository root
 # Run a job with the default adapter configuration
-uvx --from harbor==0.25.0 harbor run -c src/researchrubrics/run_researchrubrics.yaml -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor run -c src/researchrubrics/run_researchrubrics.yaml -a <agent_name> -m "<model_name>"
 
 # Or run a job without configuration yaml but instead with locally prepared dataset path
-uvx --from harbor==0.25.0 harbor run -p datasets/researchrubrics -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor run -p datasets/researchrubrics -a <agent_name> -m "<model_name>"
 
-# Use a different judge (any LiteLLM model id)
+# Use a different judge (any LiteLLM model id; JUDGE_MAX_TOKENS is forwarded via [verifier.env])
 JUDGE_MODEL=openai/gpt-4.1 JUDGE_MAX_TOKENS=32768 OPENAI_API_KEY=... \
-  uvx --from harbor==0.25.0 harbor run -p datasets/researchrubrics -a <agent_name> -m "<model_name>"
+  uvx --from harbor==0.27.0 harbor run -p datasets/researchrubrics -a <agent_name> -m "<model_name>"
 
 # Resume a previously started job
-uvx --from harbor==0.25.0 harbor job resume -p /path/to/jobs/directory
+uvx --from harbor==0.27.0 harbor job resume -p /path/to/jobs/directory
 ```
 
 Results are saved in the `jobs/` directory by default (configurable via `jobs_dir` in the YAML config).
@@ -138,10 +138,10 @@ For quick testing or debugging a single task:
 
 ```bash
 # Run a single task with oracle (pipeline check, no judge calls)
-ORACLE_MODE=true uvx --from harbor==0.25.0 harbor trial start -p datasets/researchrubrics/<sample_id>
+ORACLE_MODE=true uvx --from harbor==0.27.0 harbor trial start -p datasets/researchrubrics/<sample_id>
 
 # Run a single task with a specific agent and model
-uvx --from harbor==0.25.0 harbor trial start -p datasets/researchrubrics/<sample_id> -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor trial start -p datasets/researchrubrics/<sample_id> -a <agent_name> -m "<model_name>"
 ```
 
 Trial outputs are saved in the `trials/` directory by default (configurable via `--trials-dir`).
@@ -167,9 +167,11 @@ Tasks are written to `datasets/researchrubrics/` with one directory per task. Ea
 
 ## Comparison with Original Benchmark (Parity)
 
-Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials). Both arms used Codex 0.118.0 with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`), identical container image, shared web search/fetch guard (80 requests / 45 min), 1 CPU / 2 GB RAM, and a 7,200s timeout. Both arms graded reports with the upstream default judge Gemini 2.5 Pro (`gemini-2.5-pro`, `max_tokens=50000`, `json_object`, verbatim upstream prompts). Original and Harbor 3-run ranges overlap (`72.70%-74.25%` vs `70.49%-74.51%`, per-task mean MSE `0.00179`, 0 agent timeouts, 0 judge errors).
+Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials) on Harbor 0.27.0 (`cf4bd004`). Original and Harbor 3-run ranges overlap (`72.70%-74.25%` vs `70.49%-74.51%`, per-task mean MSE `0.00179`, 0 agent timeouts, 0 unscored trials).
 
-Links: [Adapter PR #5](https://github.com/harbor-framework/adapters/pull/5), [Dataset PR #366](https://github.com/harbor-framework/harbor-datasets/pull/366), [HF Parity Discussion #362](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/362), [Original-side parity runner fork](https://github.com/CatherineYin1213/researchrubrics/tree/89531f584e4704b426da18c9f0854ce74e630ed6/harbor_parity).
+Links: [Adapter PR #5](https://github.com/harbor-framework/adapters/pull/5), [Dataset PR #366](https://github.com/harbor-framework/harbor-datasets/pull/366), [HF Parity Discussion #362](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/362), [Original-side parity runner fork](https://github.com/CatherineYin1213/researchrubrics/tree/a3ae39ae83ab2c2f2873ea3c2a8af73422c6c756/harbor_parity).
+
+**Parity agent, environment, and judge route note:** Parity did **not** use the plain registry task image (`python:3.12-slim + curl`) or stock `codex`. Both arms used a custom parity image built from `harbor_parity/guarded-agent/Dockerfile` (preinstalled Codex 0.118.0, custom `web` search/fetch CLI via `ddgs==9.16.1` whose Bing backend falls back to automatic providers, and `/app/AGENTS.md`), the custom `GuardedCodex` wrapper with an iptables egress firewall (80 operations / 45 min), `research_policy.md` injected via Codex `developer_instructions`, a local Responses relay enforcing `max_output_tokens=32768`, and `model_auto_compact_token_limit=131072`. On the judge side, both arms sent `max_tokens=50000`, `json_object`, and verbatim upstream prompts through `judge_proxy.py`, which forwarded requests under gateway alias `gemini-3-pro-preview`; the gateway reported `served_model = "gemini-2.5-pro"` on all 1,558 successful calls (611 HTTP 429 rate-limit responses recovered on retry; backend weights are not independently verified, and the route was identical on both arms). Registry runs with the default image and stock agents are not directly comparable to these parity numbers.
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
@@ -198,30 +200,26 @@ uv run researchrubrics --split parity --output-dir ../../datasets/researchrubric
 
 Reproduction:
 
-- **Original side**: `parity/run.py --side original` generates reports by running
-  the pinned Codex CLI directly in Docker; `parity/upstream_grade.py` grades them
-  with the unmodified [upstream evaluator](https://github.com/scaleapi/researchrubrics)
-  at commit `2dc80e2d4c38ddd80439517c259d93c6954b193f`.
-- **Harbor side**: `parity/run.py --side harbor` invokes Harbor's installed Codex
-  agent and this adapter's separate verifier, with the same agent image,
-  instructions, model, judge and limits. See the full commands in the parity README.
-- **Search tools**: both arms receive the same `web search` (Bing via ddgs 9.16.1)
-  and HTML/PDF `web fetch` commands. The model gateway's native search was denied
-  during preflight, so it is disabled on both sides. This is a parity harness
-  configuration, not a claim to reproduce the proprietary systems in the paper.
+- **Both parity arms**: clone the published parity harness at [CatherineYin1213/researchrubrics@a3ae39ae/harbor_parity](https://github.com/CatherineYin1213/researchrubrics/tree/a3ae39ae83ab2c2f2873ea3c2a8af73422c6c756/harbor_parity) and export `RR_ADAPTER_SRC=/path/to/adapters/src/researchrubrics/src`. Build the guarded agent image from `harbor_parity/guarded-agent/Dockerfile`, start `rr-research-worker`, `harbor_parity/research_guard.py`, `harbor_parity/response_proxy.py`, and `harbor_parity/judge_proxy.py` (with `--model-map` if your gateway requires an alias), then run:
+  1. `uv run --script harbor_parity/guarded_run.py --workspace /path/to/exp prepare --image <image> --base-url <url> --agent-base-url http://host.docker.internal:8871/v1 --research-guard-url http://host.docker.internal:8872 --judge-base-url http://host.docker.internal:8873/v1`
+  2. `uv run --script harbor_parity/guarded_run.py --workspace /path/to/exp run --side original|harbor --round sanity|1|2|3 --env-file /path/to/.env --agent-api-key-env <agent_key> --judge-api-key-env <judge_key> --upstream-dir /path/to/scaleapi/researchrubrics --harbor /path/to/harbor`
+  3. `python harbor_parity/guarded_aggregate.py --workspace /path/to/exp --rounds 1 2 3`
+- **Search tools**: both arms receive the same `web search` (`ddgs==9.16.1`, which disables Bing and falls back to automatic search providers) and HTML/PDF `web fetch` commands. Native web search is disabled on both sides.
 - **Metric**: the mean of per-task `reward` is the benchmark's average compliance score. Rewards can be negative for reports that satisfy many negative-weight criteria.
 
 ## Notes & Caveats
 
 - **LLM judge required**: every verification calls the judge once per rubric (about 26 calls per task and 2,593 per full run), so judge cost scales with report length. The released code estimates $0.01–$0.05 per call with Gemini 2.5 Pro.
-- **Judge model**: upstream hardcodes the dated preview `gemini-2.5-pro-preview-06-05` behind a LiteLLM proxy (`litellm_proxy/...`). The adapter defaults to `gemini/gemini-2.5-pro`, the GA release of the same model, called directly. As of October 2026 Google no longer serves the 2.5 models to new API users (existing users keep access), so new accounts may need a different judge or a gateway that still serves 2.5 Pro. Any LiteLLM id works via `JUDGE_MODEL`. Parity must use the same judge on both sides, and `judge_models_served` in `summary.json` should be checked to confirm which model actually graded.
+- **Judge model and served-model check**: upstream hardcodes the dated preview `gemini-2.5-pro-preview-06-05` behind a LiteLLM proxy (`litellm_proxy/...`). The adapter defaults to `gemini/gemini-2.5-pro`. Note that since December 1, 2026 Google's Gemini API routes `gemini-2.5-pro` to `gemini-3.8-flash` (see Google's Gemini API deprecation docs), so users requiring strict historical weights should point `JUDGE_MODEL` / `JUDGE_API_BASE` at a pinned gateway or choose another LiteLLM model (and set `JUDGE_MAX_TOKENS` if its output limit is below 50,000). Also note that for `gemini/` models, LiteLLM 1.77.7 echoes the requested model name into `response.model`, so `judge_models_served` in `summary.json` only reflects backend routing on OpenAI-compatible gateways that return a distinct served model ID.
 - **Oracle**: ResearchRubrics ships no reference reports, so oracle validation has two parts:
   1. **Pipeline check, `ORACLE_MODE=true`** (same approach as the clbench adapter). The verifier confirms that `/app/report.md` is the staged oracle report (by SHA-256) and that the task's rubrics load, then writes reward 1.0 without calling the judge. Any other report fails the verifier without a reward, so a stray `ORACLE_MODE=true` cannot score an agent run. This is expected to give 100% on all 101 tasks at no judge cost. It validates the environment, solution and verifier wiring only, **not** grading correctness. Never set `ORACLE_MODE` for agent runs.
   2. **Grading check, real judge.** Run the oracle with `ORACLE_MODE` unset to grade the staged reports with the LLM judge. By default, `solution/report.md` is a rubric-derived report that restates each task's positive criteria. Pass `--oracle-reports-dir` to stage real reports instead, for example the best agent report per task from parity runs. Judge scores are not deterministic and are not expected to reach 1.0. Measured on all 101 tasks with the default rubric-derived reports (before the verifier moved to its own container; the grading code path is unchanged), judged by `gemini-2.5-pro` (as reported in `judge_models_served`): 2,593/2,593 rubrics graded, 0 judge errors, 0 trial exceptions, mean reward 0.210 (median 0.132, range −0.125 to 0.750, 6 tasks below 0). The low score is expected: these reports restate the criteria instead of doing the research, and the judge marks most content criteria as not met.
 - **Negative rewards**: the reward is the upstream compliance score, unclamped. A report that satisfies more negative-weight criteria than positive ones scores below 0.
-- **JSON mode through Azure-style gateways**: LiteLLM drops `response_format` for Azure deployments it does not recognize (e.g. a Gemini model behind an Azure-style gateway), and the judge then wraps its JSON in a Markdown fence that upstream's `json.loads` rejects. The verifier passes `allowed_openai_params=["response_format"]` so the setting is always sent. Parsing is unchanged from upstream.
-- **Judge failures**: each rubric gets three attempts, as upstream. If the judge answers but its response still cannot be parsed, the rubric scores 0.0 with verdict `Error`, as upstream. Upstream also scores 0.0 when the judge call itself fails (connection error, timeout, rate limit, bad key); the adapter treats that as an outage instead: if any rubric gets no judge response, or no response for the task can be parsed at all, the verifier exits non-zero without writing a reward, so an outage or a configuration error never shows up as a score.
-- **Empty reports**: a missing or empty `/app/report.md` scores 0.0. Upstream skips reports it cannot load, which has the same effect on the mean.
+- **Deviations from upstream grading and error handling**:
+  1. **Binary score and verdict validation**: unlike upstream's bare `float(data.get("score"))`, `_parse_judge_payload()` rejects non-finite or non-binary scores (only `0.0` and `1.0` are accepted, booleans excluded) and rejects `verdict`/`score` contradictions (`Satisfied` = `1.0`, `Not Satisfied` = `0.0`), retrying up to 3 times and falling back to `verdict="Error"` / `score=0.0` rather than propagating invalid values into `reward.txt`.
+  2. **Judge outages**: upstream scores `0.0` when the judge call itself raises (connection error, timeout, rate limit, auth). Here any judge outage exits non-zero without writing `reward.txt`; always inspect trial exceptions and resume errored trials before reading a job mean (Harbor 0.26.0+ excludes trials without rewards from the job mean, whereas Harbor 0.25.0 counted them as 0).
+  3. **Empty or unreadable reports**: a missing, empty, symlinked, or non-UTF-8 `/app/report.md` scores `0.0` rather than being dropped from the denominator as in upstream's batch script.
+- **JSON mode through Azure-style gateways**: LiteLLM drops `response_format` for Azure deployments it does not recognize (e.g. a Gemini model behind an Azure-style gateway), and the judge then wraps its JSON in a Markdown fence that `json.loads` rejects. The verifier passes `allowed_openai_params=["response_format"]` so the setting is always sent.
 - **Context limit**: chunking triggers above 150k estimated tokens (600k characters), as in upstream, which assumes Gemini 2.5 Pro's context window. With a smaller-context judge, a very long report can exceed the judge's context; that call then fails and the verifier exits without a reward. Set `JUDGE_MAX_TOKENS` below the judge's output limit for non-Gemini judges.
 - **Time-sensitive prompts**: some prompts (e.g. Current Events) refer to dated events, and web content changes over time, so scores can drift between runs on different dates.
 - **Web access**: agents need internet access (`network_mode = "public"`) and a web search/fetch capability. The prompts and rubrics are public on HuggingFace, so an agent searching the open web could in principle find the rubric for its task. The benchmark depends on open web research, so no network allowlist is applied, as upstream.
@@ -237,7 +235,7 @@ uv remove <package>  # remove a dependency
 ```
 
 - Docker installed and running
-- Harbor 0.25.0 or later (commands above use `uvx --from harbor==0.25.0`)
+- Harbor 0.27.0 or later (commands above use `uvx --from harbor==0.27.0`)
 - Python 3.13+ with `uv` for task generation:
   ```bash
   cd src/researchrubrics

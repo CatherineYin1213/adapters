@@ -163,8 +163,9 @@ class ResearchRubricsAdapter:
         )
         oracle_report = self._oracle_report(record)
         (task_dir / "solution" / "report.md").write_text(oracle_report, encoding="utf-8")
-        # Lets ORACLE_MODE accept only the staged oracle report.
-        (task_dir / "tests" / "oracle_report.sha256").write_text(
+        # Per-task filename avoids Docker BuildKit cache collisions when packed
+        # tasks have uniform size and zeroed mtimes (harbor#3827).
+        (task_dir / "tests" / f"oracle_report-{task_id}.sha256").write_text(
             hashlib.sha256(oracle_report.encode("utf-8")).hexdigest() + "\n"
         )
 
