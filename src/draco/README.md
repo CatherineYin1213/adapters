@@ -33,7 +33,7 @@ A MET negative criterion lowers the score. The benchmark score is the mean norma
   - one judge call per criterion with the query, the report and the criterion type (positive or negative), binary MET / UNMET verdicts
   - the library's own aggregation for the normalized score, including the clamp to [0, 1]
   - the judge is asked for the library's `PerCriterionOutput` JSON schema, as the library's reference generate function does
-- Judge defaults follow the paper's primary judge configuration (Table 16): `gemini/gemini-3-pro-preview`, thinking level low (`JUDGE_REASONING_EFFORT=low`), temperature 0.2. Any LiteLLM-supported judge can be used via `JUDGE_MODEL`, with optional `JUDGE_API_BASE` / `JUDGE_API_KEY` for proxies and `JUDGE_API_VERSION` for Azure-style gateways (`JUDGE_MODEL=azure/<deployment>`).
+- Judge defaults use the validated paper GPT-5.2 configuration (Table 15/16): `openai/gpt-5.2-2025-12-11`, reasoning effort `none` (`JUDGE_REASONING_EFFORT=none`), temperature `0` (`JUDGE_TEMPERATURE=0`). To use the paper's primary Gemini-3-Pro configuration (Table 16), set `JUDGE_MODEL=gemini/gemini-3-pro-preview`, `JUDGE_TEMPERATURE=0.2`, `JUDGE_REASONING_EFFORT=low`. Any LiteLLM-supported judge can be used via `JUDGE_MODEL`, with optional `JUDGE_API_BASE` / `JUDGE_API_KEY` for proxies and `JUDGE_API_VERSION` for Azure-style gateways (`JUDGE_MODEL=azure/<deployment>`).
 - Per-criterion verdicts and judge explanations are written to `/logs/verifier/rubric_results.jsonl`. `/logs/verifier/summary.json` records the normalized score, raw weighted score, pass rate, per-axis scores, the judge settings, and the model names the endpoint reported (`judge_models_served`), since a gateway may route a requested name to a different model.
 - The verifier runs in its own container (`environment_mode = "separate"`), built from `tests/Dockerfile`. Only `/app/report.md` is copied over from the agent's container, so the agent never sees the rubric, the grader library or the judge client and cannot tamper with them. A symlinked or non-UTF-8 report counts as missing.
 
@@ -85,23 +85,23 @@ src/draco/
 
 ## Run Evaluation / Harness
 
-Harbor Registry & Datasets makes running adapter evaluation easy and flexible. Every run except an `ORACLE_MODE=true` pipeline check calls the LLM judge in the verifier, so export the judge provider's key first (`GEMINI_API_KEY` for the default judge).
+Harbor Registry & Datasets makes running adapter evaluation easy and flexible. Every run except an `ORACLE_MODE=true` pipeline check calls the LLM judge in the verifier, so export the judge provider's key first (`OPENAI_API_KEY` for the default GPT-5.2 judge, or `GEMINI_API_KEY` with `JUDGE_MODEL=gemini/gemini-3-pro-preview`).
 
 ### Running with Datasets Registry
 
 Simply run:
 
 ```bash
-export GEMINI_API_KEY=...   # judge key (default judge: gemini/gemini-3-pro-preview)
+export OPENAI_API_KEY=...   # judge key (default judge: openai/gpt-5.2-2025-12-11)
 
 # Oracle pipeline check (no judge calls; see Notes & Caveats)
-ORACLE_MODE=true uvx --from harbor==0.25.0 harbor run -d perplexity-ai/draco
+ORACLE_MODE=true uvx --from harbor==0.27.0 harbor run -d perplexity-ai/draco
 
 # Oracle graded by the real judge
-uvx --from harbor==0.25.0 harbor run -d perplexity-ai/draco
+uvx --from harbor==0.27.0 harbor run -d perplexity-ai/draco
 
 # Use your specified agent and model
-uvx --from harbor==0.25.0 harbor run -d perplexity-ai/draco -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor run -d perplexity-ai/draco -a <agent_name> -m "<model_name>"
 ```
 
 from the adapters repository root to evaluate on the entire dataset.
@@ -115,17 +115,17 @@ The example configuration file for the adapter is provided at `src/draco/run_dra
 ```bash
 # From the repository root
 # Run a job with the default adapter configuration
-uvx --from harbor==0.25.0 harbor run -c src/draco/run_draco.yaml -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor run -c src/draco/run_draco.yaml -a <agent_name> -m "<model_name>"
 
 # Or run a job without configuration yaml but instead with locally prepared dataset path
-uvx --from harbor==0.25.0 harbor run -p datasets/draco -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor run -p datasets/draco -a <agent_name> -m "<model_name>"
 
-# Use a different judge, e.g. the paper's GPT-5.2 configuration (reasoning effort none, temperature 0)
-JUDGE_MODEL=openai/gpt-5.2 JUDGE_REASONING_EFFORT=none JUDGE_TEMPERATURE=0 OPENAI_API_KEY=... \
-  uvx --from harbor==0.25.0 harbor run -p datasets/draco -a <agent_name> -m "<model_name>"
+# Use the paper's primary Gemini-3-Pro judge configuration (thinking low, temperature 0.2)
+JUDGE_MODEL=gemini/gemini-3-pro-preview JUDGE_REASONING_EFFORT=low JUDGE_TEMPERATURE=0.2 GEMINI_API_KEY=... \
+  uvx --from harbor==0.27.0 harbor run -p datasets/draco -a <agent_name> -m "<model_name>"
 
 # Resume a previously started job
-uvx --from harbor==0.25.0 harbor job resume -p /path/to/jobs/directory
+uvx --from harbor==0.27.0 harbor job resume -p /path/to/jobs/directory
 ```
 
 Results are saved in the `jobs/` directory by default (configurable via `jobs_dir` in the YAML config).
@@ -136,10 +136,10 @@ For quick testing or debugging a single task:
 
 ```bash
 # Run a single task with oracle (pipeline check, no judge calls)
-ORACLE_MODE=true uvx --from harbor==0.25.0 harbor trial start -p datasets/draco/<id>
+ORACLE_MODE=true uvx --from harbor==0.27.0 harbor trial start -p datasets/draco/<id>
 
 # Run a single task with a specific agent and model
-uvx --from harbor==0.25.0 harbor trial start -p datasets/draco/<id> -a <agent_name> -m "<model_name>"
+uvx --from harbor==0.27.0 harbor trial start -p datasets/draco/<id> -a <agent_name> -m "<model_name>"
 ```
 
 Trial outputs are saved in the `trials/` directory by default (configurable via `--trials-dir`).
@@ -167,7 +167,9 @@ Tasks are written to `datasets/draco/` with one directory per task. Each task fo
 
 Formal parity ran on the 10-task seed-42 stratified subset (one task per domain) with 3 runs per side (60 formal trials). Both arms used Codex 0.118.0 with DeepSeek V4.1 Flash (`deepseek-v4-1-flash-261017`), identical container image, shared web search/fetch guard (80 requests / 45 min), 1 CPU / 2 GB RAM, and a 7,200s timeout. Both arms graded reports with the pinned `paper-instruments/rubric` (`eb0755a`) grader using the paper's GPT-5.2 judge configuration (`gpt-5.2-2025-12-11`, temperature `0`, reasoning effort `none`, `json_schema`). Original and Harbor 3-run ranges overlap (`62.50%-66.32%` vs `62.23%-63.72%`, per-task mean MSE `0.00233`, 0 agent timeouts, 0 judge errors). In Harbor round 3, task `9b35aaf1-f3cf-466f-96e5-dde018b0ef35` finished agent execution cleanly and saved `/app/report.md`, but its separate verifier image build timed out contacting `auth.docker.io`; the saved report was graded with the identical verifier image without rerunning the agent (`0.7091`), with both original failure logs and recovery artifacts preserved.
 
-Links: [Adapter PR #63](https://github.com/harbor-framework/adapters/pull/63), [Dataset PR #365](https://github.com/harbor-framework/harbor-datasets/pull/365), [HF Parity Discussion #359](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/359), [Original-side parity runner fork](https://github.com/CatherineYin1213/rubric/tree/2ac8cfff3b887238742415e2b99179e117d6c6a6/harbor_parity).
+Links: [Adapter PR #63](https://github.com/harbor-framework/adapters/pull/63), [Dataset PR #365](https://github.com/harbor-framework/harbor-datasets/pull/365), [HF Parity Discussion #359](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/359), [Original-side parity runner fork](https://github.com/CatherineYin1213/rubric/tree/ef5d6bfaba84f25e51a4841f40b42737a51b4cfc/harbor_parity).
+
+**Parity agent and environment note:** Parity did **not** use the plain registry task image (`python:3.12-slim + curl`) or stock `codex`. Both arms used the custom `draco-parity-codex:0.118.0` image (preinstalled Codex 0.118.0, custom `web` search/fetch CLI via `ddgs==9.16.1`, and `/app/AGENTS.md`), the custom `GuardedCodex` wrapper with an iptables egress firewall (only the host research guard and model relay TCP endpoints reachable, capped at 80 operations / 45 min), `research_policy.md` injected via Codex `developer_instructions`, a local Responses relay enforcing `max_output_tokens=32768`, and `model_auto_compact_token_limit=131072`. Registry runs with the default task image and stock agents are therefore not directly comparable to the parity scores below.
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
@@ -196,8 +198,8 @@ uv run draco --split parity --output-dir ../../datasets/draco-parity
 
 Reproduction:
 
-- **Original side**: upstream ships the dataset and grader library (`paper-instruments/rubric` at `eb0755a`). The matched original-side Codex + web-guard runner and upstream grader wrapper are published at [CatherineYin1213/rubric@2ac8cfff/harbor_parity](https://github.com/CatherineYin1213/rubric/tree/2ac8cfff3b887238742415e2b99179e117d6c6a6/harbor_parity) (`run.py prepare` with `--research-guard-url`, `research_guard.py`, and `run.py run --side original --round 1|2|3`).
-- **Harbor side**: `run.py run --side harbor --round 1|2|3` from the same published parity harness, or standard Harbor evaluation:
+- **Both parity arms**: clone the published parity harness at [CatherineYin1213/rubric@ef5d6bfa/harbor_parity](https://github.com/CatherineYin1213/rubric/tree/ef5d6bfaba84f25e51a4841f40b42737a51b4cfc/harbor_parity) (either copy `harbor_parity/` to `src/draco/parity/` or export `DRACO_ADAPTER_SRC=/path/to/adapters/src/draco/src`). Build `draco-parity-codex:0.118.0` from `harbor_parity/Dockerfile`, start `draco-research-worker`, `research_guard.py`, `response_proxy.py`, and (for query-key gateways) `judge_proxy.py`, then run `harbor_parity/run.py prepare` (passing `--judge-base-url http://host.docker.internal:8773/v1` or an OpenAI `/v1` base URL) followed by `harbor_parity/run.py run --side original|harbor --round 1|2|3` and `harbor_parity/aggregate.py`. Full step-by-step commands are in `harbor_parity/README.md`.
+- **Standard Harbor evaluation (plain registry image, not parity-equivalent)**:
   ```bash
   uvx --from harbor==0.27.0 harbor run -c src/draco/run_draco.yaml -a <agent> -m "<model>"
   ```
@@ -206,7 +208,7 @@ Reproduction:
 ## Notes & Caveats
 
 - **LLM judge required**: every verification calls the judge once per criterion (about 39 calls per task and 3,934 per full run), so judge cost scales with report length.
-- **Judge model and settings**: the paper's primary judge is Gemini-3-Pro with thinking level low and temperature 0.2 (Table 16); the adapter uses these by default. The library's own reference generate function instead calls `gemini-3-pro-preview` at temperature 0 with no thinking setting; the adapter follows the paper. LiteLLM maps `JUDGE_REASONING_EFFORT=low` to Gemini 3's `thinkingLevel: low`; its warning about temperatures below 1.0 on Gemini 3 is expected here. The paper notes that absolute scores vary across judges (Table 15) while rankings stay stable, so parity must use the same judge and settings on both sides, and `judge_models_served` in `summary.json` should be checked to confirm which model actually graded.
+- **Judge model and settings**: the adapter defaults to the validated paper GPT-5.2 judge configuration (`openai/gpt-5.2-2025-12-11`, reasoning effort `none`, temperature `0`, `json_schema`; paper Table 15/16), which was used for both the 100-task judge-graded oracle check and the 3-run parity experiment. The paper's primary Gemini-3-Pro configuration (`gemini/gemini-3-pro-preview`, thinking level `low`, temperature `0.2`) remains supported by overriding `JUDGE_MODEL`, `JUDGE_TEMPERATURE`, and `JUDGE_REASONING_EFFORT`. The paper notes that absolute scores vary across judges (Table 15) while rankings stay stable, so parity must use the same judge and settings on both sides, and `judge_models_served` in `summary.json` should be checked to confirm which model actually graded.
 - **Judge prompt version**: the grader library is installed from GitHub at commit `eb0755a` rather than from PyPI. The PyPI release (`rubric==2.2.0`) asks the judge for the verdict before the explanation; the paper's Appendix C.5 prompt, and the library from commit `fd34de1` onward, ask for the explanation first. Two small wording differences remain between the PDF and the library prompt ("strict about factual accuracy **and** flexible about wording" in the PDF versus "**but**" in the library, and one example criterion reading "base margin 17.2%" versus "base margin as 17.2%"); the library prompt is used unchanged.
 - **Oracle**: DRACO ships no reference reports, so oracle validation has two parts:
   1. **Pipeline check, `ORACLE_MODE=true`** (same approach as the clbench adapter). The verifier confirms that `/app/report.md` is the staged oracle report (by SHA-256) and that the task's rubric loads, then writes reward 1.0 without calling the judge. Any other report fails the verifier without a reward, so a stray `ORACLE_MODE=true` cannot score an agent run. This is expected to give 100% on all 100 tasks at no judge cost. It validates the environment, solution and verifier wiring only, **not** grading correctness. Never set `ORACLE_MODE` for agent runs.
@@ -230,7 +232,7 @@ uv remove <package>  # remove a dependency
 ```
 
 - Docker installed and running
-- Harbor 0.25.0 or later (commands above use `uvx --from harbor==0.25.0`)
+- Harbor 0.27.0 or later (commands above use `uvx --from harbor==0.27.0`)
 - Python 3.13+ with `uv` for task generation:
   ```bash
   cd src/draco
