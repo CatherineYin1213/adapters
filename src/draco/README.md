@@ -54,7 +54,7 @@ draco/
 │       ├── evaluate.py           # Calls the grader library with a LiteLLM judge; writes reward.txt
 │       ├── Dockerfile            # Verifier image: python:3.12-slim + litellm + rubric (grader library) + tests/
 │       ├── task.json             # This task's query and weighted rubric
-│       └── oracle_report.sha256  # Hash of solution/report.md, checked in ORACLE_MODE
+│       └── oracle_report-<task_id>.sha256  # Hash of solution/report.md, checked in ORACLE_MODE
 ```
 
 Adapter code directory:

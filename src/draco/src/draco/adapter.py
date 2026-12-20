@@ -142,7 +142,12 @@ class DracoAdapter:
         task_id = record["id"]
         rubric = json.loads(record["answer"])
         criteria = _criteria(rubric)
-        shutil.copytree(TEMPLATE_DIR, task_dir, dirs_exist_ok=True)
+        shutil.copytree(
+            TEMPLATE_DIR,
+            task_dir,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
 
         task_toml = (TEMPLATE_DIR / "task.toml").read_text()
         replacements = {
