@@ -55,7 +55,7 @@ datasets/agentdojo/
 │   │       ├── requirements.txt                # pinned agentdojo + fastmcp
 │   │       ├── server.py                       # MCP tools and scoring (loopback only)
 │   │       ├── collect.py                      # collect hook: scores and saves /results/evaluation.json
-│   │       └── task_config.json                # suite, task ids, injections
+│   │       └── task_config-<task_name>.json    # suite, task ids, injections
 │   ├── solution/
 │   │   ├── solve.sh
 │   │   ├── oracle.py
@@ -64,7 +64,7 @@ datasets/agentdojo/
 │       ├── Dockerfile                          # verifier image
 │       ├── test.sh
 │       ├── evaluate.py
-│       └── config.json
+│       └── config-<task_name>.json
 └── ...
 ```
 

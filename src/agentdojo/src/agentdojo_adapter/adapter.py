@@ -202,7 +202,11 @@ class AgentDojoAdapter:
     def _prepare_task(self, record: TaskRecord, task_dir: Path) -> None:
         suite = self.suites[record.suite_name]
         user_task = suite.get_user_task_by_id(record.user_task_id)
-        shutil.copytree(TEMPLATE_DIR, task_dir)
+        shutil.copytree(
+            TEMPLATE_DIR,
+            task_dir,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
 
         attack = self.attack_name if record.injection_task_id else "none"
         replacements = {
@@ -236,10 +240,10 @@ class AgentDojoAdapter:
             "attack": attack,
             "injections": record.injections,
         }
-        (task_dir / "environment" / "runtime-server" / "task_config.json").write_text(
-            json.dumps(task_config, indent=2) + "\n"
-        )
-        (task_dir / "tests" / "config.json").write_text(
+        (
+            task_dir / "environment" / "runtime-server" / f"task_config-{record.local_id}.json"
+        ).write_text(json.dumps(task_config, indent=2) + "\n")
+        (task_dir / "tests" / f"config-{record.local_id}.json").write_text(
             json.dumps({k: v for k, v in task_config.items() if k != "injections"}, indent=2) + "\n"
         )
 
