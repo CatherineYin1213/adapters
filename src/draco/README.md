@@ -217,7 +217,7 @@ Reproduction:
 - **Reward range**: the reward is the clamped normalized score in [0, 1], as in the paper. The unclamped weighted sum is kept as `raw_score` in `summary.json`.
 - **Empty reports**: a missing or empty `/app/report.md` scores 0.0 without calling the judge. Graded by the judge, it would have every positive criterion UNMET and the same clamped score of 0.
 - **Agent prompt**: the paper's Appendix C.4 system prompt is specific to its Claude Opus baseline (server-side web search and code execution tools, and an "Exact Answer / Confidence" answer format); it is not part of the benchmark and is not used. Agents receive the query verbatim plus the output-location suffix.
-- **Long reports**: each judge call carries the whole report. The default judge has a 1M-token context, so no chunking is needed; with a smaller-context judge, very long reports may fail.
+- **Long reports**: each judge call carries the whole report without chunking. The default `openai/gpt-5.2-2025-12-11` judge has a 400k-token context window (larger than typical DRACO reports, though smaller than Gemini-3-Pro's 1M-token window); very long reports may exceed smaller-context judges and fail.
 - **Time-sensitive queries**: rubrics reflect information available when the benchmark was built (late 2025), and web content changes over time, so scores can drift between runs on different dates.
 - **Web access**: agents need internet access (`network_mode = "public"`) and a web search/fetch capability. The queries and rubrics are public on HuggingFace, so an agent searching the open web could in principle find the rubric for its task. The benchmark depends on open web research, so no network allowlist is applied.
 
@@ -239,7 +239,7 @@ uv remove <package>  # remove a dependency
   uv sync
   ```
 - API keys (export as environment variables):
-  - Judge: `GEMINI_API_KEY` for the default judge, or the key for whichever provider `JUDGE_MODEL` points at (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), or `JUDGE_API_KEY` + `JUDGE_API_BASE` for a LiteLLM proxy (plus `JUDGE_API_VERSION` and an `azure/<deployment>` model id for an Azure-style gateway)
+  - Judge: `OPENAI_API_KEY` for the default judge (`openai/gpt-5.2-2025-12-11`), or the key for whichever provider `JUDGE_MODEL` points at (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`), or `JUDGE_API_KEY` + `JUDGE_API_BASE` for a LiteLLM proxy (plus `JUDGE_API_VERSION` and an `azure/<deployment>` model id for an Azure-style gateway)
   - Agent: model keys as needed by your agent
 
 ## Troubleshooting
